@@ -1,0 +1,132 @@
+
+/* Mobile stem list + tooltips (puerto desde responsive.css) */
+
+/* ── Mobile stem list + tooltips ── */
+@media (max-width: 640px) {
+  /* Show the stem list as a real vertical list instead of hiding it */
+  .stem-list {
+    position: relative;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    visibility: visible;
+    pointer-events: auto;
+    opacity: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .stem-list > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    position: relative;
+  }
+
+  .stem-list > span .drag-handle {
+    display: block;
+    width: 10px;
+    height: 10px;
+    opacity: 0.4;
+  }
+
+  .stem-list > span .stem-icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .stem-list > span em {
+    font-style: normal;
+    font-size: 12px;
+    font-weight: 500;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .stem-list > span .mini-meter {
+    display: block;
+    width: 4px;
+    height: 14px;
+    border-radius: 2px;
+    background: linear-gradient(to top, #24bf55 0 55%, #e1b22e 55% 80%, #d64040 80% 100%);
+    opacity: 0.8;
+  }
+
+  .stem-list > span .stem-mute,
+  .stem-list > span .stem-solo {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .stem-list > span .stem-mute[aria-pressed="true"],
+  .stem-list > span .stem-solo[aria-pressed="true"] {
+    background: var(--accent);
+    color: #062e22;
+    border-color: var(--accent);
+  }
+
+  .stem-list > span .stem-monitor {
+    display: none;
+  }
+
+  /* Educational tooltip: show on hover/tap */
+  .stem-list > span::after {
+    content: attr(title);
+    position: absolute;
+    left: 100%;
+    top: 50%;
+    transform: translateY(-50%);
+    margin-left: 8px;
+    padding: 6px 10px;
+    background: var(--neutral-2);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 1.4;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    white-space: normal;
+    width: max-content;
+    max-width: 220px;
+    z-index: 50;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+  }
+
+  .stem-list > span:hover::after,
+  .stem-list > span:focus-within::after {
+    opacity: 1;
+  }
+
+  /* On narrow phones, show tooltip below instead of beside */
+  @media (max-width: 480px) {
+    .stem-list > span::after {
+      left: 0;
+      right: 0;
+      top: 100%;
+      margin-left: 0;
+      margin-top: 6px;
+      transform: none;
+      max-width: none;
+      text-align: center;
+    }
+  }
+}

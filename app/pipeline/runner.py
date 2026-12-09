@@ -12,6 +12,7 @@ from pathlib import Path
 
 from app.core.config import (
     DEMUCS_MODEL,
+    DRUM_SUBSTEM_NAMES,
     IDENTIFY_GRACE_SEC,
     LYRICS_IDENTITY_WAIT_SEC,
     LYRICS_LOOKUP_GRACE_SEC,
@@ -184,6 +185,14 @@ def _run_common(job: Job, source: Path, job_dir: Path) -> None:
     mark = _lap(job, "separate", mark)
     found = collect(stems_root, job_dir)
     stems_dir = job_dir / "stems"
+    # The drum-kit pieces are already in stems/ -- split_drums() copies them
+    # there -- but collect() only returns the Demucs stem names it moved.
+    # Declare the ones that exist so the registry, mixer and exporter list
+    # them as ordinary stems of the job. Best-effort: a missing piece is just
+    # absent, never an error.
+    for name in DRUM_SUBSTEM_NAMES:
+        if (stems_dir / f"{name}.wav").is_file() and name not in found:
+            found.append(name)
     # Deleting the source is the bulk of disk reclaim per job, and it happens
     # before the ffmpeg amix steps below in case scratch space is tight. But
     # only a job that can fetch its source again is allowed to give it up.

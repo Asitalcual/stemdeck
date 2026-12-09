@@ -26,8 +26,10 @@ from starlette.background import BackgroundTask
 from app.core import fx_prints
 from app.core.beat_grid import read_grid as read_beat_grid
 from app.core.config import (
+    ALL_EXTRA_STEM_NAMES,
     CACHE_DIR,
     CLICK_STEM_NAME,
+    DRUM_SUBSTEM_NAMES,
     EXTRA_STEM_NAMES,
     FX_PRINT_CHAIN_MAX_CHARS,
     FX_PRINT_MAX_SEQ,
@@ -109,14 +111,14 @@ router = APIRouter(tags=["stems"])
 # (#275, EXTRA_STEM_NAMES) when a job has requested it. "original" is the
 # re-encoded source song (added when the user picked a strict subset), "mix"
 # is the ffmpeg amix of the user's selected stems.
-_ALLOWED_NAMES = frozenset(STEM_NAMES) | frozenset(EXTRA_STEM_NAMES) | {"original", "mix"}
+_ALLOWED_NAMES = frozenset(STEM_NAMES) | frozenset(ALL_EXTRA_STEM_NAMES) | {"original", "mix"}
 
 # Lanes the dynamic mixdown may sum: the 6 stems plus "original" (the complement
 # track shown when the user picked a subset) plus lead/backing vocals when a
 # job has split them. "mix" is excluded -- it is the static pre-render this
 # endpoint replaces. Gains are linear; the studio caps a lane at 2.0, so this
 # generous bound just rejects abusive values.
-_MIXDOWN_NAMES = frozenset(STEM_NAMES) | frozenset(EXTRA_STEM_NAMES) | {"original"}
+_MIXDOWN_NAMES = frozenset(STEM_NAMES) | frozenset(ALL_EXTRA_STEM_NAMES) | {"original"}
 # A recorded take is a lane too, named by its id (^t[0-9a-f]{8}$, never a stem
 # name) and resolved to takes/<take_id>/audio.wav, which is already in the
 # stems' format, aligned to song 0 and the song's length: export applies no
@@ -124,8 +126,10 @@ _MIXDOWN_NAMES = frozenset(STEM_NAMES) | frozenset(EXTRA_STEM_NAMES) | {"origina
 _MIXDOWN_MAX_GAIN = 4.0
 # lead_vocals/backing_vocals are a decomposition of vocals, not an independent
 # signal -- summing vocals alongside either would double-count the vocal
-# energy in the mix (#275).
+# energy in the mix (#275). The drum-kit pieces are the same shape of relation
+# to the `drums` stem, so they are excluded from a mix that already has it.
 _VOCAL_DECOMPOSITION_NAMES = frozenset(EXTRA_STEM_NAMES)
+_DRUM_DECOMPOSITION_NAMES = frozenset(DRUM_SUBSTEM_NAMES)
 
 # Output encoders by container/extension, shared by the dynamic mixdown and the
 # stems zip. WAV is lossless PCM, FLAC is lossless compressed, MP3 is VBR ~190 kbps,
@@ -447,7 +451,15 @@ def _stem_revisions_fragment(job_id: str) -> str:
 
 
 def _validate_stem_path(job_id: str, name: str):
-    """Shared guard: validate job_id, name, job state, and path. Returns resolved Path."""
+    """Shared guard: validate job_id, name, job state, and path. Returns resolved Path.
+
+    WAV first, FLAC as the fallback. A job whose stems were archived to FLAC --
+    the band packages do exactly this, to keep 12 stems from eating 1.1 GB --
+    still has to be playable: the client asks for `{name}.wav`, and refusing
+    because the bytes on disk are FLAC would leave a finished track that
+    reports "Couldn't load audio". The extension is what the client asked for;
+    the container is what we have.
+    """
     if not JOB_ID_RE.match(job_id):
         raise HTTPException(status_code=404, detail="job not found")
     if name not in _ALLOWED_NAMES:
@@ -1894,6 +1906,10 @@ async def get_stem(
     path = _validate_stem_path(job_id, name)
 
     if start is None and end is None:
+        # Serve what is on disk. A FLAC fallback is served as FLAC -- the
+        # media type must match the bytes, or a download manager saves a FLAC
+        # under a .wav name and the player misreads the header.
+        is_flac = path.suffix.lower() == ".flac"
         return FileResponse(
             path,
             media_type=stem_media_type(path),
@@ -2987,7 +3003,7 @@ async def get_all_stems_zip(
 
     # Resolve the requested subset (whitelisted) or fall back to all stems.
     # Takes go in only when asked for by id: "all stems" means the separation.
-    all_names = (*STEM_NAMES, *EXTRA_STEM_NAMES)
+    all_names = (*STEM_NAMES, *ALL_EXTRA_STEM_NAMES)
     take_names: list[str] = []
     if stems:
         requested = {s for s in stems.split(",") if s}
@@ -2999,6 +3015,11 @@ async def get_all_stems_zip(
             raise HTTPException(
                 status_code=422,
                 detail="vocals cannot be combined with lead_vocals/backing_vocals (same signal)",
+            )
+        if "drums" in requested and _DRUM_DECOMPOSITION_NAMES & requested:
+            raise HTTPException(
+                status_code=422,
+                detail="drums cannot be combined with drums_kick/drums_snare/... (same signal)",
             )
         wanted = [name for name in all_names if name in requested]
     else:

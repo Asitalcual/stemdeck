@@ -72,6 +72,9 @@ let statusEl = null;
 let tabsEl = null;
 let input = null;
 let onPick = null;
+// Called with (item, jobId) once a row's download has been accepted, so the
+// caller can put the track in the library without search knowing the schema.
+let onDownloaded = null;
 
 let timerId = null;
 let controller = null;
@@ -240,6 +243,21 @@ function render(maxDurationSec) {
       main.appendChild(prev);
     }
 
+    // Send this result straight into the library without the two-step
+    // "fill the box, then press Process" detour. Import is minutes of work, so
+    // the row reports its own progress rather than dropping the user on a
+    // progress screen for a track they may not have meant to start.
+    if (!item.too_long) {
+      const dl = document.createElement("button");
+      dl.type = "button";
+      dl.className = "search-download-btn";
+      dl.dataset.download = String(i);
+      dl.title = t("search.downloadHint");
+      dl.textContent = t("search.download");
+      dl.setAttribute("aria-label", t("search.download"));
+      main.appendChild(dl);
+    }
+
     row.appendChild(main);
     frag.appendChild(row);
   });
@@ -292,6 +310,59 @@ function buildPlayer(item) {
 
   wrap.append(play, bar, clock);
   return { wrap, play, bar, clock };
+}
+
+/**
+ * Import a search result straight into the library.
+ *
+ * The caller (main.js) fills the topbar box and presses Process, which takes
+ * the studio. A row button is a quieter intent: the user is browsing, and the
+ * separation runs in the background like any other import. So this submits the
+ * same job request and lets the row report its own state -- a label change on
+ * the button, not a modal.
+ *
+ * @param {number} index Row index into `items`.
+ * @param {HTMLButtonElement} btn The button, so the feedback lands where the
+ *   click did instead of somewhere in the library the user is not looking at.
+ */
+async function startDownload(index, btn) {
+  const item = items[index];
+  if (!item || item.too_long || btn.disabled) return;
+  close();
+
+  btn.disabled = true;
+  btn.classList.add("busy");
+  btn.textContent = t("search.downloading");
+
+  try {
+    const res = await fetch("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: item.url }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || res.statusText);
+    onDownloaded?.(item, data.job_id);
+    btn.classList.remove("busy");
+    btn.classList.add("done");
+    btn.textContent = t("search.downloadDone");
+  } catch (e) {
+    console.warn("[search] download failed:", e);
+    btn.classList.remove("busy");
+    btn.textContent = t("search.downloadFailed");
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = t("search.download");
+    }, 2600);
+    return;
+  }
+  // Leave the confirmation up for a moment, then hand the row back so the
+  // search can be run again without a stale "Added" on the next result.
+  setTimeout(() => {
+    btn.disabled = false;
+    btn.classList.remove("done");
+    btn.textContent = t("search.download");
+  }, 2600);
 }
 
 async function startPreview(index) {
@@ -482,11 +553,12 @@ function buildPanel(wrap) {
  *   Called with the chosen result. Filling the box and submitting is the
  *   caller's job, so this module never has to know about the import flow.
  */
-export function initSearch(onSelect) {
+export function initSearch(onSelect, opts = {}) {
   input = document.getElementById("url");
   const wrap = input?.closest(".url-wrap");
   if (!input || !wrap) return;
   onPick = onSelect;
+  onDownloaded = opts.onDownloaded || null;
 
   // The input is already type="text" in the markup. Do NOT set it here: the
   // topbar styling keys off #url now, but mutating the element's type at
@@ -532,8 +604,13 @@ export function initSearch(onSelect) {
   // One listener for every row, now and later.
   listEl.addEventListener("mousedown", (e) => {
     // Auditioning a track is not choosing it. Handled on click below so the
-    // button behaves like a button.
-    if (e.target.closest(".search-preview-btn, .search-player")) { e.preventDefault(); return; }
+    // button behaves like a button. The download button is in the same boat:
+    // it starts an import, and treating that as a pick would fill the box with
+    // a URL the user never asked to see.
+    if (e.target.closest(".search-preview-btn, .search-player, .search-download-btn")) {
+      e.preventDefault();
+      return;
+    }
     const row = e.target.closest(".search-row");
     if (!row) return;
     e.preventDefault(); // keep focus in the input so blur does not race the click
@@ -541,6 +618,12 @@ export function initSearch(onSelect) {
   });
 
   listEl.addEventListener("click", (e) => {
+    const dl = e.target.closest(".search-download-btn");
+    if (dl) {
+      e.stopPropagation();
+      startDownload(Number(dl.dataset.download), dl);
+      return;
+    }
     const btn = e.target.closest(".search-preview-btn");
     if (!btn) return;
     e.stopPropagation();

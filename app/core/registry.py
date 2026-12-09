@@ -18,7 +18,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 from app.core.config import (
+    ALL_EXTRA_STEM_NAMES,
     DEMUCS_MODEL,
+    DRUM_SUBSTEM_NAMES,
     EXTRA_STEM_NAMES,
     JOB_ID_RE,
     LYRICS_FILE,
@@ -1021,7 +1023,16 @@ def _rebuild_from_folder(job_dir: Path) -> tuple[Job, bool] | None:
     # WAV or MP3, whichever the song was stored as (#783).
     stems = [
         {"name": name, "url": stem_url(job_dir.name, stems_dir, name)}
-        for name in ("original", *STEM_NAMES, *(EXTRA_STEM_NAMES if has_split else ()))
+        for name in (
+            "original",
+            *STEM_NAMES,
+            *(EXTRA_STEM_NAMES if has_split else ()),
+            *(
+                DRUM_SUBSTEM_NAMES
+                if all(stem_exists(stems_dir, n) for n in DRUM_SUBSTEM_NAMES)
+                else ()
+            ),
+        )
         if stem_exists(stems_dir, name)
     ]
     if not stems:

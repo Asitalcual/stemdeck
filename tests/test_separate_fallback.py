@@ -78,6 +78,33 @@ def _reset_worker():
     sep_mod._kill_worker()
 
 
+def test_real_worker_model_fallback_reaches_parent(job, tmp_path, monkeypatch):
+    code = '''
+import sys
+from pathlib import Path
+from app.pipeline import demucs_worker as w
+w.DEMUCS_MODEL = "htdemucs_6s"
+w.DEMUCS_FALLBACK = "fallback"
+w.arm_parent_watchdog = lambda: None
+w._load_model = lambda name, device: name
+def run(model, device, req):
+    if model == "htdemucs_6s":
+        raise RuntimeError("primary failed")
+    out = Path(req["job_dir"]) / w.DEMUCS_MODEL / Path(req["source"]).stem
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "vocals.wav").write_bytes(b"RIFF")
+w._run_one_job = run
+w.main()
+'''
+    monkeypatch.setattr(sep_mod, "get_demucs_device", lambda: "cpu")
+    monkeypatch.setattr(sep_mod, "split_drums_enabled", lambda: False)
+    monkeypatch.setattr(sep_mod, "_spawn_worker_cmd", lambda device: [sys.executable, "-c", code])
+    stems = sep_mod.separate(job, tmp_path / "source.wav", tmp_path)
+    assert stems == tmp_path / sep_mod.DEMUCS_MODEL / "source"
+    assert (stems / "vocals.wav").read_bytes() == b"RIFF"
+    assert sep_mod._worker["proc"].poll() is None
+
+
 def test_gpu_failure_falls_back_to_cpu(job, tmp_path, monkeypatch, caplog):
     import logging
 

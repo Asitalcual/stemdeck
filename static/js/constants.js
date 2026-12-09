@@ -10,6 +10,18 @@ export let TRACK_NAMES = ["original", ...STEM_NAMES];
 // never run this split -- but the player/mixer render them as real lanes,
 // swapped in for "vocals", via effectiveStemOrder() below.
 export let EXTRA_STEM_NAMES = ["lead_vocals", "backing_vocals"];
+// The lead/backing pair only: the swap in effectiveStemOrder() matches on this
+// exact set, so the drum-kit pieces must NOT be folded into EXTRA_STEM_NAMES
+// here even though the API returns them together. Kept as its own list.
+export let VOCAL_SPLIT_NAMES = ["lead_vocals", "backing_vocals"];
+export let DRUM_SUBSTEM_NAMES = [
+  "drums_kick",
+  "drums_snare",
+  "drums_toms",
+  "drums_hh",
+  "drums_ride",
+  "drums_crash",
+];
 
 export async function syncStemNamesFromAPI() {
   try {
@@ -22,20 +34,35 @@ export async function syncStemNamesFromAPI() {
     }
     if (Array.isArray(data.extra_stem_names) && data.extra_stem_names.length > 0) {
       EXTRA_STEM_NAMES = data.extra_stem_names;
+      // Split the API's combined list into the two families so each swap in
+      // effectiveStemOrder() stays exact -- an extra name in one family must
+      // never be substituted for the other's lane.
+      VOCAL_SPLIT_NAMES = EXTRA_STEM_NAMES.filter(
+        (n) => n === "lead_vocals" || n === "backing_vocals"
+      );
+      DRUM_SUBSTEM_NAMES = EXTRA_STEM_NAMES.filter((n) => n.startsWith("drums_"));
     }
   } catch (e) {
     console.warn("[constants] failed to sync stem names from API:", e);
   }
 }
 
-// The lane order for a specific job: STEM_NAMES with "vocals" replaced by
-// lead_vocals + backing_vocals when a job's on-demand split (#275) has
-// produced both. `presentNames` is the Set of stem names the job actually
-// has (typically from job.stems). Order matters -- callers use this both to
-// decide what to render and in what sequence (waveform stacking, mixer rows).
+// The lane order for a specific job: STEM_NAMES with a lane replaced by its
+// subdivided pieces when the job's on-demand pass has produced them. `vocals`
+// becomes lead_vocals + backing_vocals (#275); `drums` becomes the six
+// drum-kit pieces when the drum split ran. `presentNames` is the Set of stem
+// names the job actually has (typically from job.stems). Order matters --
+// callers use this both to decide what to render and in what sequence
+// (waveform stacking, mixer rows).
 export function effectiveStemOrder(presentNames) {
-  const splitDone = presentNames.has("lead_vocals") && presentNames.has("backing_vocals");
-  const stems = STEM_NAMES.flatMap((n) => (n === "vocals" && splitDone ? EXTRA_STEM_NAMES : [n]));
+  const DRUM_SUBSTEM_NAMES = ["drums_kick","drums_snare","drums_toms","drums_hh","drums_ride","drums_crash"];
+  const vocalSplitDone = presentNames.has("lead_vocals") && presentNames.has("backing_vocals");
+  const drumSplitDone = DRUM_SUBSTEM_NAMES.some((n) => presentNames.has(n));
+  const stems = STEM_NAMES.flatMap((n) => {
+    if (n === "vocals" && vocalSplitDone) return EXTRA_STEM_NAMES;
+    if (n === "drums" && drumSplitDone) return DRUM_SUBSTEM_NAMES;
+    return [n];
+  });
   // Recording tracks follow the stems, in the user's track order.
   return [...stems, ...TAKE_NAMES.filter((n) => presentNames.has(n))];
 }
@@ -100,6 +127,14 @@ export const STEM_COLORS = {
   original: "#a8b0bd",
   lead_vocals: "#e8748a",
   backing_vocals: "#c98fe0",
+  // Drum-kit pieces: a warm, low-saturation family of the `drums` lane so the
+  // six read as one instrument's parts rather than six unrelated stems.
+  drums_kick: "#d97a3a",
+  drums_snare: "#e89048",
+  drums_toms: "#c9a03a",
+  drums_hh: "#b0b0b0",
+  drums_ride: "#9fb0c0",
+  drums_crash: "#e8c048",
 };
 
 export const PROGRESS_COLOR = "#3a3a3a";

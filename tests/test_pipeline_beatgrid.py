@@ -13,6 +13,7 @@ from app.core.registry import _jobs
 from app.pipeline.beatgrid import (
     _enforce_grid_consistency,
     _extend_to_track_edges,
+    _grid_alignment,
     _grid_confidence,
     _sanitize,
     compute_beat_grid,
@@ -185,6 +186,79 @@ def test_confidence_half_time_grid_is_penalised():
     beats = [0.0, 0.25, 0.5, 0.75, 1.0]
     onsets = [0.0, 0.5, 1.0]
     assert _grid_confidence(beats, onsets, tol=0.02) == 60
+
+
+# --- _grid_alignment --------------------------------------------------------
+#
+# Confidence answers "does an onset exist near each beat", which a half-time
+# grid satisfies trivially: every one of its beats lands on a real hit. What
+# it cannot answer is "how far off is the grid", which is the number that
+# decides whether the click is usable. These cases pin that measurement.
+
+
+def test_alignment_perfect_when_grid_matches_onsets():
+    beats = [0.0, 0.5, 1.0, 1.5]
+    onsets = [0.0, 0.5, 1.0, 1.5]
+    r = _grid_alignment(beats, onsets)
+    assert r.median_error_ms == 0
+    assert r.within_tol_pct == 100
+
+
+def test_alignment_reports_median_error_not_just_a_ratio():
+    # A grid 30 ms late everywhere. Confidence would still read 100 (an onset
+    # is nearby under a loose tolerance), but 30 ms is audible on a click.
+    beats = [0.03, 0.53, 1.03, 1.53]
+    onsets = [0.0, 0.5, 1.0, 1.5]
+    r = _grid_alignment(beats, onsets)
+    assert r.median_error_ms == pytest.approx(30, abs=1)
+    # 100 ms tolerance is the acceptance bar, and 30 ms is inside it.
+    assert r.within_tol_pct == 100
+
+
+def test_alignment_fails_when_grid_is_a_quarter_beat_out():
+    # A phase offset: every beat sits between hits. 120 ms is past the 100 ms
+    # acceptance bar, so nothing counts as aligned. (Kept off the boundary: at
+    # exactly 100 ms the comparison is decided by float rounding, which makes a
+    # flaky test rather than a meaningful one.)
+    beats = [0.12, 0.62, 1.12, 1.62]
+    onsets = [0.0, 0.5, 1.0, 1.5]
+    r = _grid_alignment(beats, onsets)
+    assert r.median_error_ms == pytest.approx(120, abs=1)
+    assert r.within_tol_pct == 0
+
+
+def test_alignment_distinguishes_a_wrong_tempo_from_a_good_one():
+    # The Leprous case: onsets every 0.52 s (the real pulse) with two competing
+    # grids. The correct tempo measures ~0 ms; the wrong one measures half a
+    # beat, which is what makes the pair distinguishable.
+    import numpy as np
+    onsets = np.arange(0.0, 40.0, 0.5158).tolist()
+    good = np.arange(0.0, 40.0, 0.5158).tolist()
+    bad = np.arange(0.0, 40.0, 0.3947).tolist()  # 152 vs 116 BPM
+    g = _grid_alignment(good, onsets)
+    b = _grid_alignment(bad, onsets)
+    assert g.median_error_ms < b.median_error_ms
+    assert g.within_tol_pct > b.within_tol_pct
+
+
+def test_alignment_is_zero_without_onsets():
+    r = _grid_alignment([0.0, 0.5, 1.0], [])
+    assert r.median_error_ms == 0
+    assert r.within_tol_pct == 0
+
+
+def test_alignment_is_zero_without_beats():
+    r = _grid_alignment([], [0.0, 0.5])
+    assert r.median_error_ms == 0
+    assert r.within_tol_pct == 0
+
+
+def test_alignment_uses_the_nearest_onset_not_the_previous_one():
+    # Two onsets 20 ms either side of the beat: the nearest is 20 ms away, not
+    # 40. A one-sided search would report the far one.
+    beats = [1.0]
+    onsets = [0.98, 1.02]
+    assert _grid_alignment(beats, onsets).median_error_ms == pytest.approx(20, abs=1)
 
 
 # --- _enforce_grid_consistency ---------------------------------------------

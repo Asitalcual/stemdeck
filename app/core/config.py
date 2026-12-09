@@ -116,6 +116,18 @@ STEM_NAMES: tuple[str, ...] = ("vocals", "drums", "bass", "guitar", "piano", "ot
 # GET /api/config contract all assume "the 6 Demucs stems" and must not change
 # just because a job happened to request this extra pass.
 EXTRA_STEM_NAMES: tuple[str, ...] = ("lead_vocals", "backing_vocals")
+# Drum-kit pieces, produced by app/pipeline/drumsep.py from the Demucs `drums`
+# stem. Additive for the same reason as EXTRA_STEM_NAMES: the six Demucs stems
+# are the contract, and these are a best-effort subdivision on top.
+DRUM_SUBSTEM_NAMES: tuple[str, ...] = (
+    "drums_kick",
+    "drums_snare",
+    "drums_toms",
+    "drums_hh",
+    "drums_ride",
+    "drums_crash",
+)
+ALL_EXTRA_STEM_NAMES: tuple[str, ...] = EXTRA_STEM_NAMES + DRUM_SUBSTEM_NAMES
 JOB_ID_RE = re.compile(r"^[a-f0-9]{12}\Z")
 # The file types an upload may be. A job keeps its upload as source<ext>.
 UPLOAD_EXTS = frozenset((".mp3", ".wav", ".flac", ".mp4", ".m4a", ".ogg", ".opus"))
@@ -333,6 +345,7 @@ def js_solver_available() -> bool:
 
 
 DEMUCS_MODEL = os.environ.get("STEMDECK_DEMUCS_MODEL", "htdemucs_6s").strip() or "htdemucs_6s"
+DEMUCS_FALLBACK = os.environ.get("STEMDECK_DEMUCS_FALLBACK", "").strip() or None
 MAX_DURATION_SEC = max(60, _env_int("STEMDECK_MAX_DURATION_SEC", 1200))  # 20 min default
 JOB_TTL_SECONDS = max(300, _env_int("STEMDECK_JOB_TTL_SECONDS", 24 * 3600))  # 24 h default
 # The library list keeps each song's files-present answer until its stems
@@ -1735,6 +1748,14 @@ BEATGRID_GAP_LOCAL_WINDOW = 8  # intervals either side used for the local period
 # (steady rock), 0.531 (108 time-signature changes). A 10x separation, so the
 # threshold sits comfortably in the middle.
 BEATGRID_MAX_IRREGULARITY = 0.20
+# Acceptance bar for a grid: the median beat may sit at most this far from the
+# nearest detected onset, and at least 70% of beats must be inside it. A
+# half-time grid passes the old confidence check (every beat still lands on a
+# real hit) while failing this, which is why the two are measured separately.
+# 100 ms is a quarter of a beat at 150 BPM -- past that the click is audibly in
+# the wrong place, not merely early.
+BEATGRID_ACCEPT_TOL = 0.100
+BEATGRID_ACCEPT_WITHIN_PCT = 70
 # Phase check. A tracker can land the right tempo on the wrong half of the beat,
 # putting every click in a gap between hits -- measured on a bare repeated-kick
 # pattern where the whole grid sat in silence and refinement rejected all 45

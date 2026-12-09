@@ -10,13 +10,19 @@ function playable(stem) {
 }
 
 function sourceSpec(stem, controlName = stem.name, pitched = stem.name !== "drums") {
+  // The drum-kit pieces are percussion too: `drums_kick` is not `"drums"`, so
+  // the plain name test put them on the pitched bus, where a key change would
+  // resample them. Match the whole `drums_` family instead, and keep each piece
+  // as its own control group so the mixer can mute or ride one without touching
+  // the others.
+  const isPercussion = stem.name === "drums" || stem.name.startsWith("drums_");
   return {
     name: stem.name,
     url: stem.url,
     controlName,
-    // Never allow the drums stem onto the pitched bus, even if a future caller
-    // supplies a mistaken override.
-    pitched: stem.name !== "drums" && pitched !== false,
+    // Never allow a percussion stem onto the pitched bus, even if a future
+    // caller supplies a mistaken override.
+    pitched: !isPercussion && pitched !== false,
   };
 }
 

@@ -26,10 +26,33 @@ const STEM_META = {
   // (see vocalSplitMode below), just lane metadata for once a job has one.
   lead_vocals: { label: "Lead Vocals", color: "#f0506e" },
   backing_vocals: { label: "Backing Vocals", color: "#c44ad0" },
+  // Drum-kit pieces, produced by the optional DrumSep pass. Not an Extract
+  // chip either: the user picks the whole Drums chip, and the backend decides
+  // whether that yields one drum stem or seven. Warm family of the Drums lane
+  // so the six read as one instrument's parts.
+  drums_kick: { label: "Kick", color: "#d97a3a" },
+  drums_snare: { label: "Snare", color: "#f5862b" },
+  drums_toms: { label: "Toms", color: "#c9a03a" },
+  drums_hh: { label: "Hi-Hat", color: "#b0b0b0" },
+  drums_ride: { label: "Ride", color: "#9fb0c0" },
+  drums_crash: { label: "Crash", color: "#f5c518" },
 };
 const FALLBACK_COLORS = ["#f0506e", "#f5862b", "#f5c518", "#3fcf6e", "#9b6cf0", "#4a9bf5", "#2bd4c4", "#c44ad0"];
+// The drum-kit pieces, as the backend names them (DRUM_SUBSTEM_NAMES in
+// app/core/config.py). Used to tell "this job has the drum split" apart from
+// "this job has one drum stem", which decides whether `drums` stays a lane.
+const DRUM_SUBSTEM_NAMES = [
+  "drums_kick", "drums_snare", "drums_toms",
+  "drums_hh", "drums_ride", "drums_crash",
+];
 function stemMeta(name, idx) {
   return STEM_META[name] || { label: name.charAt(0).toUpperCase() + name.slice(1), color: FALLBACK_COLORS[idx % FALLBACK_COLORS.length] };
+}
+// The drum-kit pieces and the whole Drums lane are alternatives for one job:
+// a split that ran replaced the single drum stem, so showing both would double
+// the drums in the mix. Same shape as the lead/backing vocal pair above.
+function isDrumFamily(name) {
+  return name === "drums" || name.startsWith("drums_");
 }
 
 // Stem chips shown on the Extract screen. lead_vocals/backing_vocals aren't
@@ -262,8 +285,14 @@ async function openTrack(card, { autoplay = false } = {}) {
   // in app/api/stems.py), not three independent tracks.
   const stemNames = new Set((detail.stems || []).map((s) => s && s.name));
   const vocalSplitDone = stemNames.has("lead_vocals") && stemNames.has("backing_vocals");
+  // Same mutual exclusion as the desktop mixer: when the drum-kit split ran,
+  // `drums` is no longer a lane -- its six pieces are. Keeping both would
+  // play the whole kit *and* the pieces that replace it, doubling the drums.
+  const drumSplitDone = DRUM_SUBSTEM_NAMES.some((n) => stemNames.has(n));
   const laneList = (detail.stems || [])
-    .filter((s) => s && s.url && s.name !== "original" && !(vocalSplitDone && s.name === "vocals"))
+    .filter((s) => s && s.url && s.name !== "original"
+      && !(vocalSplitDone && s.name === "vocals")
+      && !(drumSplitDone && s.name === "drums"))
     .map((s, i) => ({ name: s.name, url: s.url, ...stemMeta(s.name, i) }));
 
   state.vols = {};

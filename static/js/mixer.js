@@ -867,7 +867,9 @@ function makeLaneKey(stemName, display) {
   // Minus, the reading, plus: lower to the left, higher to the right.
   wrap.append(down, valueEl, up);
 
-  if (stemName === "drums") {
+  // The drum-kit pieces are percussion too, so they share the base drum
+  // lane's rule: no key stepper. `drums` is not the only name anymore.
+  if (stemName === "drums" || stemName.startsWith("drums_")) {
     wrap.classList.add("locked");
     wrap.title = t("mixer.key.drumsLocked");
     up.disabled = true;

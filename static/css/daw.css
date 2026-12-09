@@ -4213,6 +4213,35 @@ input, textarea { font-family: inherit; }
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
+/* Download: same pill as Preview, always visible -- it is the row's primary
+   action, and hiding it until hover would bury the reason the panel is here. */
+.search-download-btn {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 5px;
+  height: 26px; padding: 0 11px;
+  border: 1px solid var(--accent); border-radius: 13px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent); cursor: pointer;
+  font-family: inherit; font-size: 10.5px; font-weight: 700;
+  letter-spacing: 0.01em; white-space: nowrap;
+  transition: opacity var(--t-fast), color var(--t-fast),
+              background var(--t-fast), border-color var(--t-fast);
+}
+.search-download-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--fg);
+}
+.search-download-btn:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+/* In-flight: keep the pill, drop the affordance. The label says "Adding…". */
+.search-download-btn.busy { opacity: 0.6; cursor: progress; }
+/* Terminal states read as confirmation, not as a still-clickable action. */
+.search-download-btn.done {
+  border-color: var(--ok, #2fbf71); color: var(--ok, #2fbf71);
+  background: color-mix(in srgb, var(--ok, #2fbf71) 12%, transparent);
+  cursor: default;
+}
+
 .search-player {
   display: flex; align-items: center; gap: 9px;
   margin: 7px 2px 1px; padding-left: 73px; cursor: default;

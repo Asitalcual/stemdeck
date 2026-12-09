@@ -20,8 +20,10 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import NamedTuple
 
 from app.core.config import (
+    BEATGRID_ACCEPT_TOL,
     BEATGRID_GAP_FILL_MAX_RESIDUAL,
     BEATGRID_GAP_LOCAL_WINDOW,
     BEATGRID_HOP,
@@ -573,6 +575,60 @@ def _extend_to_track_edges(
     return head + [float(b) for b in arr] + tail, len(head), len(tail)
 
 
+class GridAlignment(NamedTuple):
+    """How far a beat grid sits from the transients it is meant to mark.
+
+    `median_error_ms` is the number that decides whether a click is usable:
+    a grid can have an onset near every beat and still be half a beat late.
+    `within_tol_pct` is the share of beats within `tol`, which is the
+    acceptance figure the spec sets (<100 ms median, >=70% within tolerance).
+    """
+
+    median_error_ms: int
+    within_tol_pct: int
+
+
+def _grid_alignment(
+    beats: list[float], onsets: object, tol: float = BEATGRID_ACCEPT_TOL
+) -> GridAlignment:
+    """Measure a grid's distance from the detected onsets.
+
+    Confidence ("is there an onset near this beat") cannot tell a correct grid
+    from a half-time one: both land on real hits, so both score high. This
+    measures the actual offset instead, which is what a listener hears.
+
+    Nearest onset per beat, searched on both sides -- an onset just after a
+    beat is as good evidence as one just before it, and a one-sided search
+    would report the far one.
+
+    Returns (0, 0) with no beats or no onsets: there is nothing to measure,
+    and inventing a failure would read as a broken grid rather than absent
+    evidence.
+    """
+    import numpy as np
+
+    onset_arr = np.asarray(onsets, dtype=float).ravel()
+    onset_arr = onset_arr[np.isfinite(onset_arr)]
+    if onset_arr.size == 0 or not beats:
+        return GridAlignment(0, 0)
+    onset_arr.sort()
+    beat_arr = np.asarray(beats, dtype=float)
+    beat_arr = beat_arr[np.isfinite(beat_arr)]
+    if beat_arr.size == 0:
+        return GridAlignment(0, 0)
+
+    idx = np.searchsorted(onset_arr, beat_arr)
+    left = np.clip(idx - 1, 0, onset_arr.size - 1)
+    right = np.clip(idx, 0, onset_arr.size - 1)
+    nearest = np.minimum(
+        np.abs(beat_arr - onset_arr[left]),
+        np.abs(beat_arr - onset_arr[right]),
+    )
+    median_ms = int(round(float(np.median(nearest)) * 1000.0))
+    within = int(round(float((nearest <= tol).mean()) * 100))
+    return GridAlignment(median_ms, within)
+
+
 def _grid_confidence(beats: list[float], onsets: object, tol: float) -> int:
     """Percentage of beats that have a detected onset within `tol` seconds.
 
@@ -720,6 +776,10 @@ def compute_beat_grid(stems_dir: Path) -> dict | None:
 
         bars = _downbeats_to_bars(beats, downbeat_times)
 
+        # Measured over the final grid and the onsets it was built from, so the
+        # figure describes what the click will actually do.
+        alignment = _grid_alignment(beats, onsets)
+
         grid = {
             "version": 1,
             "source": source_label,
@@ -734,6 +794,11 @@ def compute_beat_grid(stems_dir: Path) -> dict | None:
             "bpm": round(bpm, 3),
             "duration": round(duration, 3),
             "confidence": confidence,
+            # How far the grid actually sits from the transients. Confidence
+            # only says an onset is nearby, which a half-time grid satisfies
+            # too; this is the number that says whether the click is usable.
+            "alignment_median_ms": alignment.median_error_ms,
+            "alignment_within_tol_pct": alignment.within_tol_pct,
             "interval_cv": round(cv, 4),
             # IQR/median: the regularity measure that gated the clean-up passes.
             "irregularity": round(irregularity, 4),

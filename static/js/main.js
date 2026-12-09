@@ -11,6 +11,7 @@ import { refreshStemChoiceVisuals } from "./stemChoice.js";
 import { renderEmptyShell, buildStripStems, downloadCurrentMix, downloadCurrentVideo, downloadAllStemsZip, openStemsInReaper, downloadRegionMix, regionDragPayload, stemRegionDragPayload, prewarmRegionMix, mixTransposeBlocked } from "./player.js";
 import { transposeExportFromHealth } from "./transposeExport.js";
 import { wireJobForm, showError } from "./job.js";
+import { addTrackToLibrary } from "./catalog.js";
 import { initSearch } from "./search.js";
 import { refreshOnlineSources } from "./onlineSources.js";
 import { installCrashForwarding } from "./crashReports.js";
@@ -561,6 +562,14 @@ storeReady()
   .catch((e) => console.warn("[store] the library list notice could not be shown:", e));
 
 syncStemNamesFromAPI().then(() => buildStripStems());
+// The mixer's lane rows are built from STEM_NAMES/EXTRA_STEM_NAMES, which the
+// sync above can widen (the drum-kit pieces, for instance). Re-render after it
+// resolves so a shell built during the sync -- renderEmptyShell() below -- is
+// rebuilt against the names the server actually offers, rather than only the
+// hardcoded fallback set.
+syncStemNamesFromAPI().then(() => {
+  if (document.querySelector(".app")?.classList.contains("no-track")) renderEmptyShell();
+});
 wireJobForm();
 // Live search on the topbar box. Picking a result fills the box and stops
 // there: extraction is minutes of work, so it stays behind the deliberate
@@ -576,6 +585,29 @@ initSearch((item) => {
   urlInput.dispatchEvent(new Event("input", { bubbles: true }));
   urlInput.focus();
   urlInput.setSelectionRange(urlInput.value.length, urlInput.value.length);
+}, {
+  // A row's Download button starts the separation without taking the studio:
+  // the track lands in the library and reports on its own row, like a playlist
+  // import. The queue event stream (GET /api/queue/events) is what tells this
+  // process the job exists -- search.js only submits, it never tracks.
+  onDownloaded: (item, jobId) => {
+    addTrackToLibrary({
+      id: jobId,
+      title: item.title || item.url,
+      thumb: item.thumbnail || "",
+      stems: [...selectedStems],
+      selectedStems: [...selectedStems],
+      audioStems: [],
+      status: "queued",
+      bpm: null,
+      key: null,
+      scale: null,
+      keyConfidence: null,
+      lufs: null,
+      peakDb: null,
+      sourceUrl: item.url,
+    });
+  },
 });
 // Whether search and link import are on (Settings, Experimental, #1089). Off
 // until the server says so; the search box follows the answer.
