@@ -50,11 +50,34 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
+
+
+def _rmtree(path: pathlib.Path) -> None:
+    """rmtree that clears the read-only attribute (Windows) before removing.
+
+    copytree can leave read-only __pycache__ entries; shutil.rmtree then
+    raises PermissionError and fails the whole prune on Windows.
+    """
+    if not path.exists():
+        return
+    try:
+        os.chmod(path, stat.S_IWRITE)
+    except OSError:
+        pass
+    for root, dirs, files in os.walk(path):
+        for name in files + dirs:
+            try:
+                os.chmod(os.path.join(root, name), stat.S_IWRITE)
+            except OSError:
+                pass
+    shutil.rmtree(path)
 
 # Extractors StemDeck itself reaches, plus the ones the loader hard-requires.
 # Anything else in the keep set is discovered, never assumed.
@@ -239,7 +262,7 @@ def main() -> int:
         if path.name in REGISTRY:
             continue
         if path.name == "__pycache__":
-            shutil.rmtree(path)
+            _rmtree(path)
             continue
         stem = path.stem if path.suffix == ".py" else path.name
         if stem in keep:
@@ -252,7 +275,7 @@ def main() -> int:
         lazy.unlink()
 
     (root / "_extractors.py").write_text(render_registry(keep), encoding="utf-8")
-    shutil.rmtree(root / "__pycache__", ignore_errors=True)
+    _rmtree(root / "__pycache__")
 
     print(f"==> Pruned yt-dlp extractors: removed {removed}, kept {len(keep)}")
     print(f"  kept: {', '.join(sorted(keep))}")
