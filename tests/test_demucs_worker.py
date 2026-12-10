@@ -83,7 +83,7 @@ def test_model_fallback_retries_same_request(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err.splitlines() == [
-        "@@MODEL@@primary",
+        "@@READY@@",
         '@@RETRY@@"primary failed"',
         "@@FALLBACK@@fallback",
         "@@DONE@@",
@@ -106,4 +106,4 @@ def test_terminal_errors_are_emitted_only_after_retries(monkeypatch, capsys, fal
     assert exc.value.code == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert captured.err.splitlines() == ["@@MODEL@@primary", *expected]
+    assert captured.err.splitlines() == ["@@READY@@", *expected]
